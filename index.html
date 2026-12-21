@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pocket Chef</title>
-<meta name="claude:search" content="Pocket Chef is a phone drum machine, sampler and loop station. Drums page: eight pads with about fifty synthesized sound variants, custom pad samples, 16-step sequencer with swing and live pad recording with count-in. Tape page: four audio loop tracks with waveforms, high quality mic recording, latency calibration, nudge editing and tempo warp. FX page: reverb, delay, filter and drive. Export to 24-bit WAV. Dark hardware look with an orange accent.">
+<meta name="claude:search" content="Pocket Chef is a phone drum machine, sampler and loop station. Drums page: eight pads with about fifty synthesized sound variants, custom pad samples, 16-step sequencer with swing and live pad recording with count-in. Tape page: four audio loop tracks with pitch shift, mute-all with waveforms, high quality mic recording, latency calibration, nudge editing and tempo warp. FX page: reverb, delay, filter and drive. Export to 24-bit WAV. Dark hardware look with an orange accent.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pocket Chef">
 <style>
@@ -48,7 +48,7 @@ p{margin:0;color:var(--dim)}
 <section id="pgD">
  <div class="g2"><select id="kit" aria-label="Kit preset"></select><select id="q" aria-label="Quantize"><option value="1">Quantize: 1/16</option><option value="0">Quantize: off</option></select></div>
  <label>Swing<input id="swing" type="range" min="0" max="70"><span id="swv"></span></label>
- <div class="g3"><button id="s8">Swing 1/8</button><button id="s16">Swing 1/16</button><button id="drec">REC pads</button></div>
+ <div class="g"><button id="s8">Swing 1/8</button><button id="s16">Swing 1/16</button><button id="drec">REC pads</button><button id="mD">Mute drums</button></div>
  <div class="g pads" id="pads"></div>
  <div class="trk"><span id="sname"></span>
   <div class="g3"><select id="var" aria-label="Sound variant"></select><button id="psmp">Load sample</button><button id="pclr">Clear sample</button></div>
@@ -64,9 +64,9 @@ p{margin:0;color:var(--dim)}
  <div class="g2"><select id="bars" aria-label="Loop length"><option value="1">Loop: 1 bar</option><option value="2">Loop: 2 bars</option><option value="4">Loop: 4 bars</option></select>
  <select id="mode" aria-label="Recording mode"><option value="mute">Speaker: silent take</option><option value="ear">Headphones: beat plays</option><option value="aec">Speaker: beat + echo cancel</option></select></div>
  <label>Latency<input id="lat" type="range" min="0" max="250" value="80"><span id="latv"></span></label>
- <button id="cal">Calibrate latency (use the speaker)</button>
+ <div class="g2"><button id="mT">Mute all tape</button><button id="cal">Calibrate latency</button></div>
  <div id="loops" style="display:grid;gap:8px"></div>
- <p>Best quality without headphones: Speaker: silent take. You hear the count-in, then the take records clean while the screen flashes the beat. Tap Edit on a track to nudge it earlier or later.</p>
+ <p>Best quality without headphones: Speaker: silent take. You hear the count-in, then the take records clean while the screen flashes the beat. Tap Edit on a track to nudge, change level or pitch it. Calibrate with the speaker on.</p>
 </section>
 
 <section id="pgF" hidden>
@@ -92,7 +92,7 @@ const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=
 const names=['Kick','Snare','Clap','Hat','Open hat','Low tom','High tom','Perc'];
 const KITS=[['909 kit',[0,0,0,0,0,0,0,0]],['808 kit',[1,1,1,1,1,1,1,1]],['Lo-fi kit',[4,4,4,4,5,3,3,3]],['Punch kit',[2,2,2,2,2,2,2,5]],['Heavy kit',[3,3,5,5,3,3,3,2]],['Tight kit',[5,2,3,3,4,0,0,2]]];
 const blank=()=>{const p=names.map(()=>Array(16).fill(0));[0,4,8,12].forEach(i=>p[0][i]=1);[4,12].forEach(i=>p[2][i]=1);for(let i=0;i<16;i++)p[3][i]=1;
- return{pat:p,ev:names.map(()=>[]),snd:names.map(()=>({tune:0,decay:1,vol:1})),v:[...KITS[0][1]],smp:Array(8).fill(null),tempo:120,swing:0,sw:16,kit:0,fx:{rd:0,rt:0,dd:0,dt:0,filt:0,drv:0},loops:[null,null,null,null]}};
+ return{pat:p,ev:names.map(()=>[]),snd:names.map(()=>({tune:0,decay:1,vol:1})),v:[...KITS[0][1]],smp:Array(8).fill(null),tempo:120,swing:0,sw:16,kit:0,mD:false,mT:false,fx:{rd:0,rt:0,dd:0,dt:0,filt:0,drv:0},loops:[null,null,null,null]}};
 let G={f:1,d:1,v:1},pend=null,S=blank(),master,ac,out,tb,fx,noise,timer,step=0,bar=0,next=0,t0=0,cur=-1,sel=0,metro=false,rec=null,live=[],target=0,db,slot=0,drec=false,drecArm=false,drecOn=false,dleft=0,cnt=false,bars=[],wk=null,svt;
 const say=m=>{$('info').textContent=m||(rec?(rec.start==null?'Count-in…':'Recording track '+(rec.i+1)):drecArm?'Count-in…':drecOn?'Recording pads':timer?'Playing':'Ready')};
 const six=()=>15/S.tempo;
@@ -110,7 +110,8 @@ function buildFx(c,dest){
  f.d.connect(f.dd);f.t.connect(f.dt);f.dd.connect(dl);f.dt.connect(dl);
  return f;
 }
-function applyFx(f=fx,x=S.fx,sx=six()){
+function applyFx(f=fx,x=S.fx,sx=six(),m=[S.mD,S.mT],off=false){
+ if(off){f.d.gain.value=m[0]?0:1;f.t.gain.value=m[1]?0:1}else{const n=f.d.context.currentTime;f.d.gain.setTargetAtTime(m[0]?0:1,n,.01);f.t.gain.setTargetAtTime(m[1]?0:1,n,.01)}
  f.rd.gain.value=x.rd/100*.8;f.rt.gain.value=x.rt/100*.8;f.dd.gain.value=x.dd/100*.7;f.dt.gain.value=x.dt/100*.7;
  f.dl.delayTime.value=Math.min(1.9,sx*3);
  if(x.filt<0){f.flt.type='lowpass';f.flt.frequency.value=20000*Math.pow(.02,-x.filt/100)}else{f.flt.type='highpass';f.flt.frequency.value=20*Math.pow(100,x.filt/100)}
@@ -157,7 +158,10 @@ function stretch(x,len){
  for(let i=0;i<len;i++)if(w[i]>1e-3)y[i]/=w[i];
  return y;
 }
-function warp(L){const sr=L.orig.sampleRate,len=Math.round(L.bars*16*six()*sr),b=ac.createBuffer(1,len,sr);b.getChannelData(0).set(stretch(L.orig.getChannelData(0),len));L.buf=b}
+function rs(y,r,len){const o=new Float32Array(len),n=y.length,g=i=>y[Math.max(0,Math.min(n-1,i))];
+ for(let i=0;i<len;i++){const p=i*r,k=Math.floor(p),f=p-k,a=g(k-1),b=g(k),c=g(k+1),d=g(k+2);o[i]=b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))}return o}
+function warp(L){const sr=L.orig.sampleRate,len=Math.round(L.bars*16*six()*sr),b=ac.createBuffer(1,len,sr),x=L.orig.getChannelData(0),r=2**((L.pitch||0)/12);
+ b.getChannelData(0).set(r==1?stretch(x,len):rs(stretch(x,Math.round(len*r)),r,len));L.buf=b}
 const lg=L=>L.mute?0:(L.gain==null?1:L.gain);
 function playLoop(L,t){const s=ac.createBufferSource(),g=ac.createGain();s.buffer=L.buf;g.gain.value=lg(L);s.connect(g).connect(tb);s.start(t);s.stop(t+L.bars*16*six());const o={s,g,L};live.push(o);s.onended=()=>live=live.filter(x=>x!==o)}
 function schedule(){
@@ -262,6 +266,8 @@ function loops(){
    const nr=mk('div','g');[-20,-5,5,20].forEach(ms=>btn(nr,(ms>0?'+':'−')+Math.abs(ms)+' ms',()=>nudge(L,ms)));t.append(nr);
    const lb=mk('label'),sl=mk('input'),pv=mk('span','',Math.round(lg({gain:L.gain})*100)+' %');sl.type='range';sl.min=0;sl.max=150;sl.value=(L.gain==null?1:L.gain)*100;
    sl.oninput=()=>{L.gain=sl.value/100;pv.textContent=sl.value+' %';live.forEach(o=>{if(o.L===L)o.g.gain.value=lg(L)})};sl.onchange=save;lb.append(mk('span','','Level'),sl,pv);t.append(lb);
+   const pl=mk('label'),ps=mk('input'),pf=v=>(v>0?'+':'')+v+' st',pp=mk('span','',pf(L.pitch||0));ps.type='range';ps.min=-12;ps.max=12;ps.value=L.pitch||0;
+   ps.oninput=()=>pp.textContent=pf(+ps.value);ps.onchange=()=>{L.pitch=+ps.value;say('Pitching…');setTimeout(()=>{warp(L);say();loops();save()},30)};pl.append(mk('span','','Pitch'),ps,pp);t.append(pl);
    const r2=mk('div','g2');btn(r2,'Reverse',()=>rev(L));t.append(r2);
    t.append(mk('p','','Sounds late? Nudge it earlier (−). Sounds early? Nudge later (+).'));
   }
@@ -290,17 +296,18 @@ function ui(){
  $('tune').value=q.tune;$('tuv').textContent=(q.tune>0?'+':'')+q.tune+' st';
  $('dec').value=q.decay*100;$('dev').textContent=Math.round(q.decay*100)+' %';
  $('vol').value=q.vol*100;$('vov').textContent=Math.round(q.vol*100)+' %';
+ $('mD').className=S.mD?'on':'';$('mT').className=S.mT?'on':'';
  fxui();if(fx)applyFx();
 }
 function save(){clearTimeout(svt);svt=setTimeout(doSave,400)}
 function doSave(){if(!db)return;const d={...S,smp:S.smp.map(m=>m&&{name:m.name,sr:m.buf.sampleRate,data:m.buf.getChannelData(0).slice()}),
- loops:S.loops.map(L=>L&&{bars:L.bars,mute:L.mute,gain:L.gain,bpm:L.bpm,sr:L.orig.sampleRate,data:L.orig.getChannelData(0).slice()})};
+ loops:S.loops.map(L=>L&&{bars:L.bars,mute:L.mute,gain:L.gain,pitch:L.pitch,bpm:L.bpm,sr:L.orig.sampleRate,data:L.orig.getChannelData(0).slice()})};
  try{db.transaction('p','readwrite').objectStore('p').put(d,slot)}catch(e){say('Could not save')}}
 function load(){S=blank();ui();loops();if(!db)return;const want=slot;
  db.transaction('p').objectStore('p').get(want).onsuccess=e=>{const d=e.target.result;if(!d||want!=slot)return;audio();const b=blank();
   d.ev=d.ev||b.ev;d.snd=d.snd||b.snd;d.fx=d.fx||b.fx;d.v=d.v||[...KITS[d.kit||0][1]];
   d.smp=(d.smp||b.smp).map(m=>{if(!m)return null;const x=ac.createBuffer(1,m.data.length,m.sr);x.getChannelData(0).set(m.data);return{name:m.name,buf:x}});
-  d.loops=d.loops.map(L=>{if(!L)return null;const buf=ac.createBuffer(1,L.data.length,L.sr);buf.getChannelData(0).set(L.data);return{orig:buf,buf,bpm:L.bpm||d.tempo,bars:L.bars,mute:L.mute,gain:L.gain==null?1:L.gain}});
+  d.loops=d.loops.map(L=>{if(!L)return null;const buf=ac.createBuffer(1,L.data.length,L.sr);buf.getChannelData(0).set(L.data);return{orig:buf,buf,bpm:L.bpm||d.tempo,bars:L.bars,mute:L.mute,pitch:L.pitch||0,gain:L.gain==null?1:L.gain}});
   S=d;S.loops.forEach(L=>L&&warp(L));ui();loops()}}
 try{const q=indexedDB.open('pocketcooker',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onsuccess=()=>{db=q.result;load()}}catch(e){}
 KITS.forEach(([n],i)=>$('kit').append(new Option(n,i)));
@@ -325,11 +332,12 @@ $('tempo').onchange=()=>{if(!S.loops.some(Boolean))return;const was=!!timer;if(w
 $('swing').oninput=e=>{S.swing=+e.target.value;$('swv').textContent=S.swing+' %';save()};
 [8,16].forEach(v=>$('s'+v).onclick=()=>{S.sw=v;ui();save()});
 $('clear').onclick=()=>{S.pat[sel].fill(0);S.ev[sel]=[];draw();save()};
+$('mD').onclick=()=>{S.mD=!S.mD;ui();save()};$('mT').onclick=()=>{S.mT=!S.mT;ui();save()};
 $('lat').oninput=latUi;$('cal').onclick=calibrate;
 $('fxreset').onclick=()=>{S.fx=blank().fx;if(fx)applyFx();fxui();save()};
 async function renderMix(nb,what){
  audio();const sr=48000,sx=six(),oc=new OfflineAudioContext(2,Math.ceil((nb*16*sx+2.5)*sr),sr),sv=[ac,out,tb,noise,fx];
- ac=oc;fx=buildFx(oc,oc.destination);applyFx(fx,S.fx,sx);out=fx.d;tb=fx.t;noise=mkNoise(oc);
+ ac=oc;fx=buildFx(oc,oc.destination);applyFx(fx,S.fx,sx,[what!='drums'&&S.mD,what!='tape'&&S.mT],true);out=fx.d;tb=fx.t;noise=mkNoise(oc);
  try{
   if(what!='tape')for(let b=0;b<nb;b++)for(let st=0;st<16;st++){const base=(b*16+st)*sx;
    S.pat.forEach((p,i)=>{if(p[st])hit(i,base+delay(st))});
